@@ -1,10 +1,16 @@
 from indy_kf_utils.kubeflow import (
     FakeKubeflowClient,
     KubeflowClient,
+    KubeflowConfigError,
+    KubeflowError,
+    KubeflowLoginRejected,
+    KubeflowSubmissionRejected,
+    KubeflowUnreachable,
     RealKubeflowClient,
     Stage,
     StageReport,
     get_kubeflow_client,
+    login_to_kubeflow,
 )
 from indy_kf_utils.seaweedfs import (
     FakeSeaweedfsClient,
@@ -17,6 +23,12 @@ from indy_kf_utils.seaweedfs import (
 __all__ = [
     "KubeflowClient",
     "FakeKubeflowClient",
+    "KubeflowError",
+    "KubeflowConfigError",
+    "KubeflowLoginRejected",
+    "KubeflowUnreachable",
+    "KubeflowSubmissionRejected",
+    "login_to_kubeflow",
     "RealKubeflowClient",
     "Stage",
     "StageReport",
