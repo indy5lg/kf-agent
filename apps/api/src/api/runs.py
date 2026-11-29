@@ -5,9 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from indy_agent import InvalidScript, compile_script
-from indy_kf_utils import Stage, get_kubeflow_client, get_seaweedfs_client
-
-POLL_INTERVAL_SECONDS = 0.02
+from indy_kf_utils import KubeflowError, Stage, get_kubeflow_client, get_seaweedfs_client
 
 
 @dataclass
@@ -57,13 +55,17 @@ def start_run(username: str, project: str, preset_prompt: str) -> uuid.UUID:
 
     run_id, state = run_store.create()
     thread = threading.Thread(
-        target=_process_run, args=(state, script_bytes, preset_prompt), daemon=True
+        target=_process_run,
+        args=(state, script_bytes, preset_prompt, username, project),
+        daemon=True,
     )
     thread.start()
     return run_id
 
 
-def _process_run(state: RunState, script_bytes: bytes, preset_prompt: str) -> None:
+def _process_run(
+    state: RunState, script_bytes: bytes, preset_prompt: str, username: str, project: str
+) -> None:
     state.set("validating")
     try:
         pipeline_inputs = compile_script(script_bytes, preset_prompt)
@@ -71,20 +73,34 @@ def _process_run(state: RunState, script_bytes: bytes, preset_prompt: str) -> No
         state.set("failed", error=str(exc))
         return
 
+    try:
+        _run_on_kubeflow(state, pipeline_inputs, preset_prompt, username, project)
+    except KubeflowError as exc:
+        state.set("failed", error=str(exc))
+
+
+def _run_on_kubeflow(
+    state: RunState, pipeline_inputs, preset_prompt: str, username: str, project: str
+) -> None:
     kf_client = get_kubeflow_client()
     run_id = kf_client.submit(
-        {"pipeline_func": pipeline_inputs.pipeline_func, "preset_prompt": preset_prompt}
+        {
+            "pipeline_func": pipeline_inputs.pipeline_func,
+            "preset_prompt": preset_prompt,
+            "username": username,
+            "project": project,
+        }
     )
     state.set("running")
 
     while True:
         report = kf_client.get_stage(run_id)
         if report.name == Stage.RUNNING:
-            time.sleep(POLL_INTERVAL_SECONDS)
+            time.sleep(kf_client.poll_interval_seconds)
             continue
         if report.name == Stage.SUCCEEDED:
             state.set("finalizing")
-            time.sleep(POLL_INTERVAL_SECONDS)
+            time.sleep(kf_client.poll_interval_seconds)
             state.set("succeeded", result=report.result)
         else:
             state.set("failed", error=report.error)
