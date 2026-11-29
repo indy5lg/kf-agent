@@ -4,6 +4,11 @@ version = "0.1.0"
 description = "Agentic application for user-friendly basic Kubeflow interaction"
 readme = "README.md"
 requires-python = ">=3.12"
+dependencies = [
+    "scikit-learn>=1.9.1",
+    "torch==2.14.1",
+    "torchvision>=0.29.1",
+]
 
 [tool.uv]
 package = false
@@ -12,4 +17,4 @@ package = false
 members = ["apps/*", "libs/*"]
 
 [dependency-groups]
-dev = ["pytest>=8.0", "httpx>=0.27"]
+dev = ["pytest>=8.0", "httpx>=0.27", "moto[s3]>=5.0"]
