@@ -34,3 +34,5 @@ indy-kf-utils = { workspace = true }
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
+markers = ["live: talks to the real SeaweedFS gateway or Kubeflow (needs VPN + SSH tunnels + .env); run with -m live"]
+addopts = "-m 'not live'"
