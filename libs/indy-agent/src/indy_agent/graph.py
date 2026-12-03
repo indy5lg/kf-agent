@@ -9,6 +9,7 @@ from langchain_core.exceptions import OutputParserException
 from pydantic import ValidationError
 
 from indy_agent.dependencies import analyze_dependencies
+from indy_agent.manifest import generate_manifest
 from indy_agent.edits import EditApplicationError, apply_edits, create_diff
 from indy_agent.models import (
     AttemptKind,
@@ -76,6 +77,7 @@ def initialize_working_script(state: RefactorState) -> dict:
         "attempt_count": 0,
         "repair_feedback": None,
         "dependency_analysis": None,
+        "manifest": None,
         "status": RefactorStatus.PENDING,
         "error": None,
     }
@@ -222,6 +224,12 @@ def extract_dependencies(state: RefactorState) -> dict:
     return {"dependency_analysis": analyze_dependencies(state["working_script"])}
 
 
+def create_build_manifest(state: RefactorState) -> dict:
+    analysis = state["dependency_analysis"]
+    assert analysis is not None
+    return {"manifest": generate_manifest(state["working_script"], analysis)}
+
+
 def _should_repair(state: RefactorState) -> bool:
     return state["status"] in RETRYABLE_STATUSES and state["attempt_count"] < MAX_PROPOSAL_ATTEMPTS
 
@@ -251,12 +259,14 @@ builder.add_node("repair_proposal", repair_proposal)
 builder.add_node("apply_edits", apply_proposed_edits)
 builder.add_node("validate_result", validate_result)
 builder.add_node("extract_dependencies", extract_dependencies)
+builder.add_node("create_build_manifest", create_build_manifest)
 builder.add_edge(START, "initialize_working_script")
 builder.add_edge("initialize_working_script", "propose_edits")
 builder.add_conditional_edges("propose_edits", _after_attempt, {"apply_edits": "apply_edits", "repair_proposal": "repair_proposal", "end": END})
 builder.add_conditional_edges("repair_proposal", _after_attempt, {"apply_edits": "apply_edits", "repair_proposal": "repair_proposal", "end": END})
 builder.add_conditional_edges("apply_edits", _after_application, {"validate_result": "validate_result", "repair_proposal": "repair_proposal", "end": END})
 builder.add_conditional_edges("validate_result", _after_validation, {"repair_proposal": "repair_proposal", "extract_dependencies": "extract_dependencies", "end": END})
-builder.add_edge("extract_dependencies", END)
+builder.add_edge("extract_dependencies", "create_build_manifest")
+builder.add_edge("create_build_manifest", END)
 
 graph = builder.compile()

@@ -99,6 +99,17 @@ not in the agent's explicit import-to-PyPI mapping. The first version does not
 infer dynamic imports, versions, extras, package indexes, CUDA variants, or
 local project packages.
 
+After dependency analysis, `manifest` reports `ready` with a `context` containing
+`dockerfile`, `requirements`, `script`, and `dockerignore` strings for the files
+`Dockerfile`, `requirements.txt`, `main.py`, and `.dockerignore`, respectively.
+The Dockerfile uses Python 3.12 slim and uv in a builder stage; the final image
+runs the script directly. The context is in memory: the agent does not write it,
+build an image, or push to a registry. If imports are unresolved, `manifest` is
+`blocked`, its context is null, and its error lists the unresolved modules; the
+refactoring status and dependency analysis remain available. A ready manifest
+does not guarantee a successful build or execution: packages are unpinned and
+GPU, system dependencies, local modules, and private indexes are not inferred.
+
 When deterministic proposal, edit, syntax, or artifact-contract validation
 fails, the graph may request up to three repair proposals. The repair receives the
 original source as reference, the current working script as its only edit

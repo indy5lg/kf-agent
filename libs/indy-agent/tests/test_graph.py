@@ -62,6 +62,8 @@ def test_graph_success_initializes_working_script_and_trace(monkeypatch: pytest.
     assert result["diff_trace"][0].patch_diff
     assert result["diff"]
     assert result["dependency_analysis"].requirements == ["torch"]
+    assert result["manifest"].status == "ready"
+    assert result["manifest"].context.script == result["working_script"]
 
 
 def test_graph_short_circuits_when_no_artifacts(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -71,6 +73,21 @@ def test_graph_short_circuits_when_no_artifacts(monkeypatch: pytest.MonkeyPatch)
     assert result["working_script"] == SOURCE
     assert len(result["diff_trace"]) == 1
     assert result["dependency_analysis"] is None
+    assert result["manifest"] is None
+
+
+def test_unresolved_import_blocks_manifest_without_repair(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    monkeypatch.setattr("indy_agent.graph.request_proposal", lambda _: calls.append("initial") or proposal())
+    monkeypatch.setattr("indy_agent.graph.request_repair", lambda **_: calls.append("repair"))
+    result = graph.invoke({"source_script": SOURCE + "import mystery_package\n"})
+    assert result["status"] == RefactorStatus.SUCCESS
+    assert result["dependency_analysis"].unresolved_modules == ["mystery_package"]
+    assert result["manifest"].status == "blocked"
+    assert result["manifest"].context is None
+    assert result["manifest"].error.details == {"unresolved_modules": ["mystery_package"]}
+    assert "import mystery_package" in result["working_script"]
+    assert calls == ["initial"]
 
 
 def test_graph_repairs_missing_argparse_contract(monkeypatch: pytest.MonkeyPatch) -> None:

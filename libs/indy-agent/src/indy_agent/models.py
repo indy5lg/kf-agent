@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -106,6 +106,33 @@ class DependencyAnalysis(BaseModel):
     unresolved_modules: list[str]
 
 
+class BuildContext(BaseModel):
+    """Contents of the files to materialize for a future container build."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dockerfile: str
+    requirements: str
+    script: str
+    dockerignore: str
+
+
+class ManifestOutcome(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["ready", "blocked"]
+    context: BuildContext | None = None
+    error: RefactorError | None = None
+
+    @model_validator(mode="after")
+    def validate_outcome(self) -> ManifestOutcome:
+        if self.status == "ready" and (self.context is None or self.error is not None):
+            raise ValueError("ready manifest requires context and no error")
+        if self.status == "blocked" and (self.context is not None or self.error is None):
+            raise ValueError("blocked manifest requires error and no context")
+        return self
+
+
 class DiffTraceEntry(BaseModel):
     """One bounded proposal attempt and its deterministic outcome."""
 
@@ -128,5 +155,6 @@ class RefactorState(TypedDict, total=False):
     attempt_kind: AttemptKind
     repair_feedback: RefactorError | None
     dependency_analysis: DependencyAnalysis | None
+    manifest: ManifestOutcome | None
     status: RefactorStatus
     error: RefactorError | None

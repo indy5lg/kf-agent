@@ -78,6 +78,7 @@ def _diagnostic_report(
             "  working_script:\n" + repr(result.get("working_script")),
             "  diff:\n" + repr(result.get("diff")),
             "  diff_trace:\n" + repr([entry.model_dump(mode="json") for entry in result.get("diff_trace", [])]),
+            "  manifest:\n" + repr(result.get("manifest")),
         )
     )
 
@@ -127,6 +128,11 @@ def _refactor_failure(
     if analysis.requirements != ["torch", "torchvision"]:
         return diagnostic
     if analysis.unresolved_modules:
+        return diagnostic
+    manifest = result.get("manifest")
+    if manifest is None or manifest.status != "ready" or manifest.context.script != result["working_script"]:
+        return diagnostic
+    if manifest.context.requirements != analysis.requirements_text:
         return diagnostic
     return None
 
