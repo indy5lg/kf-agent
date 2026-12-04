@@ -32,15 +32,19 @@ The quick baseline Ollama smoke test is skipped unless explicitly requested. It
 also skips if the configured endpoint or model is unavailable:
 
 ```bash
-RUN_OLLAMA_INTEGRATION=1 uv run --project libs/indy-agent pytest libs/indy-agent/tests -m integration
+RUN_OLLAMA_INTEGRATION=1 uv run --project libs/indy-agent pytest libs/indy-agent/tests -m integration -s
 ```
 
 To test the baseline script plus both whitespace-only spacing variants, run the
 separate comprehensive check:
 
 ```bash
-RUN_OLLAMA_INTEGRATION=1 uv run --project libs/indy-agent pytest libs/indy-agent/tests -m comprehensive_integration
+RUN_OLLAMA_INTEGRATION=1 uv run --project libs/indy-agent pytest libs/indy-agent/tests -m comprehensive_integration -s
 ```
+
+The `-s` option displays the fixture name and each completed graph node as the
+test runs, including repeated repair nodes. Progress is reported when a node
+finishes, so long model calls or Docker operations have no intermediate output.
 
 Both Ollama tests default to a dry run through manifest generation. To also build
 and push an image for each tested script, set `BUILD_AND_PUSH=True`, configure
@@ -49,7 +53,7 @@ and push an image for each tested script, set `BUILD_AND_PUSH=True`, configure
 ```bash
 RUN_OLLAMA_INTEGRATION=1 BUILD_AND_PUSH=True \
   uv run --project libs/indy-agent --env-file libs/indy-agent/.env \
-  pytest libs/indy-agent/tests/test_ollama_integration.py -m integration -v
+  pytest libs/indy-agent/tests/test_ollama_integration.py -m integration -v -s
 ```
 
 For all three variants, replace `integration` with `comprehensive_integration`.

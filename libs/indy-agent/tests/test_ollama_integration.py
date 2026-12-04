@@ -1,12 +1,15 @@
 import hashlib
 import json
 import os
+import operator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Annotated, TypedDict
 from urllib.error import URLError
 from urllib.request import urlopen
 
 import pytest
+from langgraph.graph import END, START, StateGraph
 
 from indy_agent.graph import graph
 from indy_agent.models import Artifact, ArtifactDirection, ArtifactKind, ImageOutcome, Proposal, RefactorError, RefactorStatus
@@ -20,6 +23,56 @@ SPACING_VARIANT_FIXTURES = (
     "sample_script_irregular_spacing.py",
 )
 ALL_SAMPLE_FIXTURES = (BASELINE_FIXTURE, *SPACING_VARIANT_FIXTURES)
+
+
+def _stream_with_progress(compiled_graph, inputs: dict, fixture_name: str) -> dict:
+    print(f"[{fixture_name}] Starting graph", flush=True)
+    final_state = None
+    for mode, event in compiled_graph.stream(inputs, stream_mode=["updates", "values"]):
+        if mode == "updates":
+            for node_name in event:
+                print(f"[{fixture_name}] Completed: {node_name}", flush=True)
+        elif mode == "values":
+            final_state = event
+    if final_state is None:
+        raise RuntimeError("Graph stream produced no state snapshot")
+    return final_state
+
+
+def test_stream_progress_returns_final_state_and_reports_repeated_nodes(capsys: pytest.CaptureFixture) -> None:
+    class State(TypedDict):
+        history: Annotated[list[str], operator.add]
+
+    builder = StateGraph(State)
+    builder.add_node("step", lambda state: {"history": ["step"]})
+    builder.add_edge(START, "step")
+    builder.add_conditional_edges("step", lambda state: "step" if len(state["history"]) < 2 else END)
+    compiled = builder.compile()
+    inputs = {"history": []}
+
+    result = _stream_with_progress(compiled, inputs, "sample.py")
+
+    assert result == compiled.invoke(inputs) == {"history": ["step", "step"]}
+    assert capsys.readouterr().out.splitlines() == [
+        "[sample.py] Starting graph",
+        "[sample.py] Completed: step",
+        "[sample.py] Completed: step",
+    ]
+
+
+def test_stream_progress_rejects_missing_state() -> None:
+    compiled = SimpleNamespace(stream=lambda *args, **kwargs: iter([("updates", {"step": {}})]))
+    with pytest.raises(RuntimeError, match="no state snapshot"):
+        _stream_with_progress(compiled, {}, "sample.py")
+
+
+def test_stream_progress_propagates_exceptions() -> None:
+    def broken_stream(*args, **kwargs):
+        yield "values", {}
+        raise ValueError("stream failed")
+
+    with pytest.raises(ValueError, match="stream failed"):
+        _stream_with_progress(SimpleNamespace(stream=broken_stream), {}, "sample.py")
 
 
 def _read_sample_fixture(name: str) -> str:
@@ -202,7 +255,7 @@ def test_sample_script_refactors_with_configured_ollama() -> None:
     base_url, model = _configured_ollama()
     build_and_push = _build_and_push_enabled()
     source = _read_sample_fixture(BASELINE_FIXTURE)
-    result = graph.invoke({"source_script": source, "build_and_push": build_and_push})
+    result = _stream_with_progress(graph, {"source_script": source, "build_and_push": build_and_push}, BASELINE_FIXTURE)
     failure = _refactor_failure(
         base_url=base_url,
         model=model,
@@ -222,7 +275,7 @@ def test_spacing_variants_refactor_with_configured_ollama() -> None:
     for fixture_name in ALL_SAMPLE_FIXTURES:
         source = _read_sample_fixture(fixture_name)
         try:
-            result = graph.invoke({"source_script": source, "build_and_push": build_and_push})
+            result = _stream_with_progress(graph, {"source_script": source, "build_and_push": build_and_push}, fixture_name)
         except Exception as error:
             failures.append(f"{fixture_name}: graph invocation raised {error!r}")
             continue
