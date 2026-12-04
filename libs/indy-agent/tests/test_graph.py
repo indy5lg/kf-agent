@@ -2,7 +2,7 @@ import pytest
 from langchain_core.exceptions import OutputParserException
 
 from indy_agent.graph import graph
-from indy_agent.models import AttemptKind, Proposal, RefactorStatus
+from indy_agent.models import AttemptKind, ImageOutcome, Proposal, RefactorError, RefactorStatus
 
 
 SOURCE = "import torch\nroot = './data'\nexport_path = './model.pth'\n"
@@ -74,6 +74,46 @@ def test_graph_short_circuits_when_no_artifacts(monkeypatch: pytest.MonkeyPatch)
     assert len(result["diff_trace"]) == 1
     assert result["dependency_analysis"] is None
     assert result["manifest"] is None
+
+
+@pytest.mark.parametrize("flag", [None, False, True])
+def test_publication_routing_and_reset(monkeypatch: pytest.MonkeyPatch, flag) -> None:
+    calls = []
+    monkeypatch.setattr("indy_agent.graph.request_proposal", lambda _: proposal())
+    monkeypatch.setattr("indy_agent.graph.publish_image", lambda context: calls.append(context) or ImageOutcome(status="pushed", image_ref="org/repo:run-1"))
+    inputs = {"source_script": SOURCE}
+    if flag is not None:
+        inputs["build_and_push"] = flag
+    result = graph.invoke(inputs)
+    assert result["build_and_push"] is bool(flag)
+    assert bool(calls) is bool(flag)
+    assert (result["image"] is not None) is bool(flag)
+    assert result["manifest"].status == "ready"
+    assert result["status"] == RefactorStatus.SUCCESS
+    result2 = graph.invoke({"source_script": SOURCE})
+    assert result2["image"] is None and result2["build_and_push"] is False
+
+
+@pytest.mark.parametrize("status", ["build_failed", "push_failed"])
+def test_publication_failure_preserves_refactoring(monkeypatch: pytest.MonkeyPatch, status: str) -> None:
+    monkeypatch.setattr("indy_agent.graph.request_proposal", lambda _: proposal())
+    monkeypatch.setattr("indy_agent.graph.request_repair", lambda **_: pytest.fail("unexpected repair"))
+    monkeypatch.setattr("indy_agent.graph.publish_image", lambda _: ImageOutcome(status=status, image_ref="org/repo:run-1", error=RefactorError(stage=status, message="failed")))
+    result = graph.invoke({"source_script": SOURCE, "build_and_push": True})
+    assert result["image"].status == status
+    assert result["status"] == RefactorStatus.SUCCESS
+    assert result["manifest"].status == "ready" and result["dependency_analysis"] is not None
+    assert result["diff_trace"] and result["working_script"]
+
+
+def test_requested_publication_skips_failed_refactoring_and_blocked_manifest(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("indy_agent.graph.publish_image", lambda _: pytest.fail("unexpected publication"))
+    monkeypatch.setattr("indy_agent.graph.request_proposal", lambda _: Proposal(edits=[], artifacts=[]))
+    failed = graph.invoke({"source_script": SOURCE, "build_and_push": True})
+    assert failed["status"] == RefactorStatus.NO_ARTIFACTS_FOUND and failed["image"] is None
+    monkeypatch.setattr("indy_agent.graph.request_proposal", lambda _: proposal())
+    blocked = graph.invoke({"source_script": SOURCE + "import unknown_lib\n", "build_and_push": True})
+    assert blocked["manifest"].status == "blocked" and blocked["image"] is None
 
 
 def test_unresolved_import_blocks_manifest_without_repair(monkeypatch: pytest.MonkeyPatch) -> None:

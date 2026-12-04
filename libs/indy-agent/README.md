@@ -42,6 +42,23 @@ separate comprehensive check:
 RUN_OLLAMA_INTEGRATION=1 uv run --project libs/indy-agent pytest libs/indy-agent/tests -m comprehensive_integration
 ```
 
+Both Ollama tests default to a dry run through manifest generation. To also build
+and push an image for each tested script, set `BUILD_AND_PUSH=True`, configure
+`IMAGE_REPOSITORY` and Docker credentials, and load the agent's `.env` file:
+
+```bash
+RUN_OLLAMA_INTEGRATION=1 BUILD_AND_PUSH=True \
+  uv run --project libs/indy-agent --env-file libs/indy-agent/.env \
+  pytest libs/indy-agent/tests/test_ollama_integration.py -m integration -v
+```
+
+For all three variants, replace `integration` with `comprehensive_integration`.
+This creates one new Docker Hub tag per successful run (up to three for the
+comprehensive test); tags and local images are not deleted. Set
+`BUILD_AND_PUSH=False` or omit it to stop after manifest generation. Only `True`
+and `False` are accepted, case-insensitively. These tests verify publication,
+not model training or a KFP pipeline run.
+
 ## Run the local agent server
 
 ```bash
@@ -109,6 +126,36 @@ build an image, or push to a registry. If imports are unresolved, `manifest` is
 refactoring status and dependency analysis remain available. A ready manifest
 does not guarantee a successful build or execution: packages are unpinned and
 GPU, system dependencies, local modules, and private indexes are not inferred.
+
+Image publication is opt-in: include `"build_and_push": true` in the graph input
+to build and push a ready manifest. An omitted or false flag leaves the workflow
+in dry-run mode with no Docker calls or temporary build directory. Set
+`IMAGE_REPOSITORY=your-dockerhub-username/indy-training` in `libs/indy-agent/.env`
+for the server; specify a namespace/repository without a tag or digest. The agent
+generates a unique tag and returns an `image` outcome separately from `status` and
+`manifest`. A successful outcome contains the tagged reference and, when available,
+the registry digest. Failures identify the stage and reason without raw Docker logs.
+
+The agent server must have access to the Docker CLI, its daemon, and Docker's
+existing login credentials. A push creates a remote image tag and may leave a
+local image; temporary build files are removed. A push timeout does not confirm
+whether the remote image exists. Kubernetes needs separate pull access, especially
+for private repositories. Image publication runs the generated Dockerfile with
+daemon privileges and is intended for trusted deployments.
+
+For pytest, explicitly load the environment if needed:
+
+```bash
+uv run --project libs/indy-agent --env-file libs/indy-agent/.env pytest libs/indy-agent/tests
+```
+
+The Docker Hub integration test runs separately from Ollama and creates a new
+remote image tag (it does not delete it). Explicitly choose a test repository:
+
+```bash
+RUN_DOCKER_INTEGRATION=1 TEST_IMAGE_REPOSITORY=your-dockerhub-username/indy-test \
+  uv run --project libs/indy-agent pytest libs/indy-agent/tests/test_docker_integration.py -v
+```
 
 When deterministic proposal, edit, syntax, or artifact-contract validation
 fails, the graph may request up to three repair proposals. The repair receives the

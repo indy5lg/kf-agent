@@ -133,6 +133,28 @@ class ManifestOutcome(BaseModel):
         return self
 
 
+class ImageOutcome(BaseModel):
+    """Outcome of an explicitly requested image publication."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["pushed", "configuration_failed", "build_failed", "push_failed"]
+    image_ref: str | None = None
+    digest: str | None = None
+    error: RefactorError | None = None
+
+    @model_validator(mode="after")
+    def validate_outcome(self) -> ImageOutcome:
+        if self.status == "pushed":
+            if not self.image_ref or self.error is not None:
+                raise ValueError("pushed image requires an image reference and no error")
+        elif self.error is None or self.digest is not None:
+            raise ValueError("failed publication requires an error and no digest")
+        if self.status in ("build_failed", "push_failed") and not self.image_ref:
+            raise ValueError("build or push failure requires an image reference")
+        return self
+
+
 class DiffTraceEntry(BaseModel):
     """One bounded proposal attempt and its deterministic outcome."""
 
@@ -147,6 +169,7 @@ class DiffTraceEntry(BaseModel):
 
 class RefactorState(TypedDict, total=False):
     source_script: str
+    build_and_push: bool
     working_script: str
     proposal: Proposal | None
     diff: str | None
@@ -156,5 +179,6 @@ class RefactorState(TypedDict, total=False):
     repair_feedback: RefactorError | None
     dependency_analysis: DependencyAnalysis | None
     manifest: ManifestOutcome | None
+    image: ImageOutcome | None
     status: RefactorStatus
     error: RefactorError | None

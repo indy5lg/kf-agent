@@ -19,6 +19,7 @@ from indy_agent.models import (
     RefactorStatus,
 )
 from indy_agent.proposer import request_proposal, request_repair
+from indy_agent.publication import publish_image
 from indy_agent.validation import SourceValidationError, validate_refactored_script
 
 MAX_PROPOSAL_ATTEMPTS = 4
@@ -78,6 +79,8 @@ def initialize_working_script(state: RefactorState) -> dict:
         "repair_feedback": None,
         "dependency_analysis": None,
         "manifest": None,
+        "build_and_push": state.get("build_and_push", False),
+        "image": None,
         "status": RefactorStatus.PENDING,
         "error": None,
     }
@@ -230,6 +233,17 @@ def create_build_manifest(state: RefactorState) -> dict:
     return {"manifest": generate_manifest(state["working_script"], analysis)}
 
 
+def publish_build_manifest(state: RefactorState) -> dict:
+    manifest = state["manifest"]
+    assert manifest is not None and manifest.context is not None
+    return {"image": publish_image(manifest.context)}
+
+
+def _after_manifest(state: RefactorState) -> Literal["publish", "end"]:
+    manifest = state.get("manifest")
+    return "publish" if state.get("build_and_push", False) and manifest is not None and manifest.status == "ready" else "end"
+
+
 def _should_repair(state: RefactorState) -> bool:
     return state["status"] in RETRYABLE_STATUSES and state["attempt_count"] < MAX_PROPOSAL_ATTEMPTS
 
@@ -260,6 +274,7 @@ builder.add_node("apply_edits", apply_proposed_edits)
 builder.add_node("validate_result", validate_result)
 builder.add_node("extract_dependencies", extract_dependencies)
 builder.add_node("create_build_manifest", create_build_manifest)
+builder.add_node("publish_build_manifest", publish_build_manifest)
 builder.add_edge(START, "initialize_working_script")
 builder.add_edge("initialize_working_script", "propose_edits")
 builder.add_conditional_edges("propose_edits", _after_attempt, {"apply_edits": "apply_edits", "repair_proposal": "repair_proposal", "end": END})
@@ -267,6 +282,7 @@ builder.add_conditional_edges("repair_proposal", _after_attempt, {"apply_edits":
 builder.add_conditional_edges("apply_edits", _after_application, {"validate_result": "validate_result", "repair_proposal": "repair_proposal", "end": END})
 builder.add_conditional_edges("validate_result", _after_validation, {"repair_proposal": "repair_proposal", "extract_dependencies": "extract_dependencies", "end": END})
 builder.add_edge("extract_dependencies", "create_build_manifest")
-builder.add_edge("create_build_manifest", END)
+builder.add_conditional_edges("create_build_manifest", _after_manifest, {"publish": "publish_build_manifest", "end": END})
+builder.add_edge("publish_build_manifest", END)
 
 graph = builder.compile()
