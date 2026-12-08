@@ -28,7 +28,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     const body = await response
       .json()
       .catch(() => ({ detail: response.statusText }));
-    throw new ApiError(response.status, body.detail ?? response.statusText);
+    throw new ApiError(response.status, typeof body.detail === "string" ? body.detail : response.statusText || "Request failed");
   }
 
   if (response.status === 204) {
@@ -60,25 +60,18 @@ export function getCurrentUser(): Promise<User> {
   return request<User>("/auth/me");
 }
 
-export type Stage =
-  | "queued"
-  | "validating"
-  | "running"
-  | "finalizing"
-  | "succeeded"
-  | "failed";
-
+// Legacy animation helper type; preparation jobs use RunStatus.status.
+export type Stage = "queued" | "validating" | "running" | "finalizing" | "succeeded" | "failed";
 export type RunStatus = {
-  stage: Stage;
-  result: unknown;
-  error: string | null;
+  id: string;
+  project: string;
+  build_and_push: boolean;
+  upload_pipeline: boolean;
+  status: "queued" | "running" | "succeeded" | "failed";
+  current_node: string | null;
+  result: Record<string, unknown> | null;
+  error: { stage: string; message: string; details?: Record<string, unknown> } | null;
 };
-
-export const PRESET_PROMPTS = [
-  "Explain this pipeline",
-  "Suggest hyperparameter changes",
-  "Convert to a Kubeflow pipeline",
-] as const;
 
 export function requestUploadUrl(project: string): Promise<{ upload_url: string }> {
   return request<{ upload_url: string }>("/uploads", {
@@ -94,16 +87,17 @@ export async function uploadFile(uploadUrl: string, file: File): Promise<void> {
   }
 }
 
-export function startRun(
-  project: string,
-  presetPrompt: string
-): Promise<{ run_id: string }> {
-  return request<{ run_id: string }>("/runs", {
+export function startRun(project: string, buildAndPush: boolean, uploadPipeline: boolean): Promise<RunStatus> {
+  return request<RunStatus>("/runs", {
     method: "POST",
-    body: JSON.stringify({ project, preset_prompt: presetPrompt }),
+    body: JSON.stringify({ project, build_and_push: buildAndPush, upload_pipeline: uploadPipeline }),
   });
 }
 
+export function listRuns(): Promise<RunStatus[]> {
+  return request<RunStatus[]>("/runs");
+}
+
 export function getRunStatus(runId: string): Promise<RunStatus> {
-  return request<RunStatus>(`/runs/${runId}/status`);
+  return request<RunStatus>(`/runs/${encodeURIComponent(runId)}/status`);
 }

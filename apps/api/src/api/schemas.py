@@ -1,7 +1,7 @@
 import uuid
 from typing import Any, Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 
 
 class Credentials(BaseModel):
@@ -48,10 +48,22 @@ class UploadResponse(BaseModel):
 
 class StartRunRequest(BaseModel):
     project: str = Field(pattern=PROJECT_NAME_PATTERN)
-    preset_prompt: Literal[tuple(PRESET_PROMPTS)]  # type: ignore[valid-type]
+    build_and_push: bool = False
+    upload_pipeline: bool = False
+
+    @model_validator(mode="after")
+    def validate_flags(self):
+        if self.upload_pipeline and not self.build_and_push:
+            raise ValueError("upload_pipeline requires build_and_push")
+        return self
 
 
 class RunStatusResponse(BaseModel):
-    stage: str
-    result: Any | None = None
-    error: str | None = None
+    id: str
+    project: str
+    build_and_push: bool
+    upload_pipeline: bool
+    status: Literal["queued", "running", "succeeded", "failed"]
+    current_node: str | None = None
+    result: dict[str, Any] | None = None
+    error: dict[str, Any] | None = None

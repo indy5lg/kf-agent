@@ -1,4 +1,5 @@
 import os
+import uuid
 
 os.environ.setdefault("SEAWEEDFS_CLIENT", "fake")
 os.environ.setdefault("KUBEFLOW_CLIENT", "fake")
@@ -33,7 +34,7 @@ def authenticated_client(client):
     # registering/logging in through indy_db - these routes' tests stay
     # independent of a live Postgres, same as the unauthenticated client.
     app.dependency_overrides[get_current_user] = lambda: User(
-        email=FAKE_USER_EMAIL, password="unused"
+        id=uuid.UUID("00000000-0000-0000-0000-000000000001"), email=FAKE_USER_EMAIL, password="unused"
     )
     yield client
     app.dependency_overrides.pop(get_current_user, None)

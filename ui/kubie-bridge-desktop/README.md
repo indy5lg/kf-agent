@@ -34,3 +34,17 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Test the preparation flow
+
+Start the API with the root `.env` (including SeaweedFS and Ollama settings) and start this UI as described above. Sign in, select a project, upload a Python script, and choose **Prepare pipeline**. Check that progress follows the graph and that the result and history are available after completion and page refresh.
+
+Test the three supported options:
+
+1. Leave both options off to prepare a refactored script and build manifest.
+2. Enable **Build and push image** to also publish the image and compile the pipeline. The API process needs Docker access and the configured image repository.
+3. Enable both options to also upload the pipeline definition. The API process needs the configured Kubeflow host, namespace, and token. Confirm the pipeline name and ID appear in the result.
+
+Uploading a pipeline definition does not start a Kubeflow run. Job history is held by the API process and disappears on restart. Full image builds can take a long time. The existing cluster object-storage issue may affect a separately started pipeline run even if preparation and upload succeed.
+
+The UI tests substitute API responses and the API tests substitute the graph and storage; they verify the UI and API separately, not a live browser-to-agent connection.
