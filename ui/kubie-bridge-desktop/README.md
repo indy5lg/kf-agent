@@ -47,4 +47,4 @@ Test the three supported options:
 
 Uploading a pipeline definition does not start a Kubeflow run. Job history is held by the API process and disappears on restart. Full image builds can take a long time. The existing cluster object-storage issue may affect a separately started pipeline run even if preparation and upload succeed.
 
-The UI tests substitute API responses and the API tests substitute the graph and storage; they verify the UI and API separately, not a live browser-to-agent connection.
+The UI suite includes a UI-to-API test that starts a temporary local FastAPI server and uses the real UI HTTP client and API routes. It substitutes authentication, in-memory storage, and the graph; it does not require external services or test real authentication. Run it with `npm test -- --run app/chat/page.api-integration.test.tsx` from this directory. The test needs permission to bind a localhost port and a uv-managed API environment.
