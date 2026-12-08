@@ -25,7 +25,7 @@ transform = transforms.Compose([
 ])
 
 
-train_dataset = torchvision.datasets.MNIST(root='./data', train=True, transfor=transform, download=False)
+train_dataset = torchvision.datasets.MNIST(root='./data', train=True, transform=transform, download=False)
 test_dataset = torchvision.datasets.MNIST(root='./data', train=False, transform=transform, download=False)
 
 train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)

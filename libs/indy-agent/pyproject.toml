@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "kfp==2.17.3",
     "langchain-ollama>=1.1.0",
     "langgraph>=1.2.16",
     "pydantic>=2.13.5",
@@ -19,6 +20,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "langgraph-api[inmem]>=0.5.35,<1.0.0",
     "langgraph-cli[inmem]>=0.4.37",
     "pytest>=9.1.1",
 ]

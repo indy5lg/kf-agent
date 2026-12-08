@@ -12,7 +12,7 @@ import pytest
 from langgraph.graph import END, START, StateGraph
 
 from indy_agent.graph import graph
-from indy_agent.models import Artifact, ArtifactDirection, ArtifactKind, ImageOutcome, Proposal, RefactorError, RefactorStatus
+from indy_agent.models import Artifact, ArtifactDirection, ArtifactKind, CompilationOutcome, ImageOutcome, Proposal, RefactorError, RefactorStatus
 from indy_agent.proposer import DEFAULT_OLLAMA_BASE_URL, DEFAULT_OLLAMA_MODEL
 
 
@@ -156,6 +156,7 @@ def _diagnostic_report(
             "  diff_trace:\n" + repr([entry.model_dump(mode="json") for entry in result.get("diff_trace", [])]),
             "  manifest:\n" + repr(result.get("manifest")),
             "  image:\n" + repr(result.get("image")),
+            "  compilation:\n" + repr(result.get("compilation")),
         )
     )
 
@@ -213,22 +214,27 @@ def _refactor_failure(
     if manifest.context.requirements != analysis.requirements_text:
         return diagnostic
     image = result.get("image")
+    compilation = result.get("compilation")
     if build_and_push:
         if image is None or image.status != "pushed" or not image.image_ref:
             return diagnostic
-    elif image is not None:
+        if compilation is None or compilation.status != "ready" or not compilation.yaml:
+            return diagnostic
+    elif image is not None or compilation is not None:
         return diagnostic
     return None
 
 
-@pytest.mark.parametrize("enabled,image,expected_failure", [
-    (False, None, False),
-    (True, ImageOutcome(status="pushed", image_ref="org/repo:run-test"), False),
-    (True, None, True),
-    (True, ImageOutcome(status="push_failed", image_ref="org/repo:run-test", error=RefactorError(stage="push", message="failed")), True),
-    (False, ImageOutcome(status="pushed", image_ref="org/repo:run-test"), True),
+@pytest.mark.parametrize("enabled,image,compilation,expected_failure", [
+    (False, None, None, False),
+    (True, ImageOutcome(status="pushed", image_ref="org/repo:run-test"), CompilationOutcome(status="ready", yaml="pipeline"), False),
+    (True, ImageOutcome(status="pushed", image_ref="org/repo:run-test"), None, True),
+    (True, None, None, True),
+    (True, ImageOutcome(status="push_failed", image_ref="org/repo:run-test", error=RefactorError(stage="push", message="failed")), None, True),
+    (False, ImageOutcome(status="pushed", image_ref="org/repo:run-test"), None, True),
+    (False, None, CompilationOutcome(status="ready", yaml="pipeline"), True),
 ])
-def test_integration_checks_publication_outcome(enabled, image, expected_failure) -> None:
+def test_integration_checks_publication_outcome(enabled, image, compilation, expected_failure) -> None:
     script = "args.dataset_path\nargs.model_path\n"
     artifacts = [
         Artifact(name="dataset", direction="input", kind="dataset", cli_argument="--dataset-path"),
@@ -243,6 +249,7 @@ def test_integration_checks_publication_outcome(enabled, image, expected_failure
         "dependency_analysis": SimpleNamespace(requirements=["torch", "torchvision"], requirements_text="torch\ntorchvision\n", unresolved_modules=[]),
         "manifest": SimpleNamespace(status="ready", context=SimpleNamespace(script=script, requirements="torch\ntorchvision\n")),
         "image": image,
+        "compilation": compilation,
     }
     # A trace entry must also support diagnostic rendering on failure.
     result["diff_trace"] = [SimpleNamespace(model_dump=lambda **_: {})]

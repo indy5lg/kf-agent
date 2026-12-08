@@ -61,7 +61,48 @@ This creates one new Docker Hub tag per successful run (up to three for the
 comprehensive test); tags and local images are not deleted. Set
 `BUILD_AND_PUSH=False` or omit it to stop after manifest generation. Only `True`
 and `False` are accepted, case-insensitively. These tests verify publication,
-not model training or a KFP pipeline run.
+and KFP pipeline compilation, not model training or a KFP pipeline run.
+
+### Upload a compiled pipeline
+
+Pipeline upload is optional. Set `KFP_HOST`, `KFP_NAMESPACE`, and `KFP_TOKEN` in
+`libs/indy-agent/.env`, and start the server with the environment explicitly loaded:
+
+```bash
+uv run --project libs/indy-agent --env-file libs/indy-agent/.env \
+  langgraph dev --config libs/indy-agent/langgraph.json
+```
+
+Include `"build_and_push": true` and `"upload_pipeline": true` in the graph
+input. After successful compilation the graph creates a newly named pipeline in
+the configured namespace. The `upload` outcome reports its name and ID, or a
+concise failure reason. Inspect the pipeline in Kubeflow and start a run there
+when ready; this workflow does not create runs or select experiments. If creation
+is unconfirmed, check for the returned pipeline name before trying again. There
+are no automatic retries. Keep the token private; use HTTPS outside a trusted
+test network.
+
+An opt-in live upload test compiles and uploads a small pipeline without running
+it. It creates a persistent pipeline in Kubeflow and does not delete it:
+
+```bash
+RUN_KFP_UPLOAD_INTEGRATION=1 uv run --project libs/indy-agent \
+  --env-file libs/indy-agent/.env pytest -q libs/indy-agent/tests/test_kfp_upload_integration.py
+```
+
+After a successful image push, the graph compiles a KFP pipeline and returns a
+separate `compilation` outcome containing YAML when ready, or an error when
+compilation fails. Dry runs and failed publication leave this outcome empty.
+The fixed MNIST prototype connects its one dataset output to every dataset input
+in the script's artifact contract. This is a prototype assumption, not general
+dataset matching; the supported contract is one or more dataset inputs and
+exactly one model output. Other kinds and counts fail clearly. General artifact
+wiring and metrics are deferred. Compilation does not submit a pipeline or prove
+that its image, dataset transfer, or training works on the cluster.
+
+The project pins `kfp==2.17.3`; the current lockfile resolves
+`kfp-pipeline-spec` and `kfp-server-api` to 2.18.3. Compatibility with the
+2.17.1 backend and execution on the cluster have not yet been verified.
 
 ## Run the local agent server
 

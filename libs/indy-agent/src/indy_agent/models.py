@@ -155,6 +155,43 @@ class ImageOutcome(BaseModel):
         return self
 
 
+class CompilationOutcome(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["ready", "failed"]
+    yaml: str | None = None
+    error: RefactorError | None = None
+
+    @model_validator(mode="after")
+    def validate_outcome(self) -> CompilationOutcome:
+        if self.status == "ready" and (not self.yaml or self.error is not None):
+            raise ValueError("ready compilation requires YAML and no error")
+        if self.status == "failed" and (self.error is None or self.yaml is not None):
+            raise ValueError("failed compilation requires an error and no YAML")
+        return self
+
+
+class UploadOutcome(BaseModel):
+    """Result of publishing a pipeline definition, without client response data."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["uploaded", "configuration_failed", "upload_failed"]
+    pipeline_name: str | None = None
+    pipeline_id: str | None = None
+    error: RefactorError | None = None
+
+    @model_validator(mode="after")
+    def validate_outcome(self) -> UploadOutcome:
+        if self.status == "uploaded":
+            if not self.pipeline_name or not self.pipeline_id or self.error is not None:
+                raise ValueError("uploaded pipeline requires name and ID and no error")
+        elif self.error is None or self.pipeline_id is not None:
+            raise ValueError("failed upload requires an error and no pipeline ID")
+        if self.status == "upload_failed" and not self.pipeline_name:
+            raise ValueError("upload failure requires a pipeline name")
+        return self
+
+
 class DiffTraceEntry(BaseModel):
     """One bounded proposal attempt and its deterministic outcome."""
 
@@ -170,6 +207,7 @@ class DiffTraceEntry(BaseModel):
 class RefactorState(TypedDict, total=False):
     source_script: str
     build_and_push: bool
+    upload_pipeline: bool
     working_script: str
     proposal: Proposal | None
     diff: str | None
@@ -180,5 +218,7 @@ class RefactorState(TypedDict, total=False):
     dependency_analysis: DependencyAnalysis | None
     manifest: ManifestOutcome | None
     image: ImageOutcome | None
+    compilation: CompilationOutcome | None
+    upload: UploadOutcome | None
     status: RefactorStatus
     error: RefactorError | None

@@ -88,10 +88,17 @@ def test_publication_routing_and_reset(monkeypatch: pytest.MonkeyPatch, flag) ->
     assert result["build_and_push"] is bool(flag)
     assert bool(calls) is bool(flag)
     assert (result["image"] is not None) is bool(flag)
+    assert (result["compilation"] is not None) is bool(flag)
+    if flag:
+        assert result["compilation"].status == "ready"
     assert result["manifest"].status == "ready"
     assert result["status"] == RefactorStatus.SUCCESS
     result2 = graph.invoke({"source_script": SOURCE})
     assert result2["image"] is None and result2["build_and_push"] is False
+    assert result2["compilation"] is None
+    if flag:
+        reused = graph.invoke({**result, "build_and_push": False})
+        assert reused["compilation"] is None
 
 
 @pytest.mark.parametrize("status", ["build_failed", "push_failed"])
@@ -101,9 +108,65 @@ def test_publication_failure_preserves_refactoring(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr("indy_agent.graph.publish_image", lambda _: ImageOutcome(status=status, image_ref="org/repo:run-1", error=RefactorError(stage=status, message="failed")))
     result = graph.invoke({"source_script": SOURCE, "build_and_push": True})
     assert result["image"].status == status
+    assert result["compilation"] is None
     assert result["status"] == RefactorStatus.SUCCESS
     assert result["manifest"].status == "ready" and result["dependency_analysis"] is not None
     assert result["diff_trace"] and result["working_script"]
+
+
+def test_compilation_failure_preserves_results_without_repair(monkeypatch: pytest.MonkeyPatch) -> None:
+    from indy_agent.models import CompilationOutcome
+
+    monkeypatch.setattr("indy_agent.graph.request_proposal", lambda _: proposal())
+    monkeypatch.setattr("indy_agent.graph.request_repair", lambda **_: pytest.fail("unexpected repair"))
+    monkeypatch.setattr("indy_agent.graph.publish_image", lambda _: ImageOutcome(status="pushed", image_ref="org/repo:run-1"))
+    monkeypatch.setattr("indy_agent.graph.compile_pipeline", lambda *_: CompilationOutcome(status="failed", error=RefactorError(stage="compile_pipeline", message="failed")))
+    result = graph.invoke({"source_script": SOURCE, "build_and_push": True})
+    assert result["status"] == RefactorStatus.SUCCESS
+    assert result["image"].status == "pushed"
+    assert result["compilation"].status == "failed"
+    assert result["manifest"].status == "ready" and result["dependency_analysis"] is not None
+
+
+@pytest.mark.parametrize("flag", [None, False, True])
+def test_upload_routing_and_reset(monkeypatch, flag):
+    from indy_agent.models import UploadOutcome
+    calls = []
+    monkeypatch.setattr("indy_agent.graph.request_proposal", lambda _: proposal())
+    monkeypatch.setattr("indy_agent.graph.publish_image", lambda _: ImageOutcome(status="pushed", image_ref="org/repo:run-1"))
+    monkeypatch.setattr("indy_agent.graph.upload_compiled_pipeline", lambda yaml: calls.append(yaml) or UploadOutcome(status="uploaded", pipeline_name="name", pipeline_id="id"))
+    inputs = {"source_script": SOURCE, "build_and_push": True}
+    if flag is not None:
+        inputs["upload_pipeline"] = flag
+    result = graph.invoke(inputs)
+    assert bool(calls) is bool(flag)
+    assert (result["upload"] is not None) is bool(flag)
+    if flag:
+        assert calls[0] == result["compilation"].yaml
+        assert graph.invoke({**result, "upload_pipeline": False})["upload"] is None
+
+
+def test_upload_failure_preserves_results_and_never_repairs(monkeypatch):
+    from indy_agent.models import UploadOutcome
+    monkeypatch.setattr("indy_agent.graph.request_proposal", lambda _: proposal())
+    monkeypatch.setattr("indy_agent.graph.request_repair", lambda **_: pytest.fail("unexpected repair"))
+    monkeypatch.setattr("indy_agent.graph.publish_image", lambda _: ImageOutcome(status="pushed", image_ref="org/repo:run-1"))
+    monkeypatch.setattr("indy_agent.graph.upload_compiled_pipeline", lambda _: UploadOutcome(status="upload_failed", pipeline_name="name", error=RefactorError(stage="upload_pipeline", message="failed")))
+    result = graph.invoke({"source_script": SOURCE, "build_and_push": True, "upload_pipeline": True})
+    assert result["upload"].status == "upload_failed" and result["compilation"].yaml
+    assert result["image"].status == "pushed" and result["status"] == RefactorStatus.SUCCESS
+
+
+def test_upload_skipped_when_compilation_missing_or_failed(monkeypatch):
+    from indy_agent.models import CompilationOutcome
+    monkeypatch.setattr("indy_agent.graph.request_proposal", lambda _: proposal())
+    monkeypatch.setattr("indy_agent.graph.upload_compiled_pipeline", lambda _: pytest.fail("unexpected upload"))
+    result = graph.invoke({"source_script": SOURCE, "upload_pipeline": True})
+    assert result["upload"] is None and result["compilation"] is None
+    monkeypatch.setattr("indy_agent.graph.publish_image", lambda _: ImageOutcome(status="pushed", image_ref="org/repo:run-1"))
+    monkeypatch.setattr("indy_agent.graph.compile_pipeline", lambda *_: CompilationOutcome(status="failed", error=RefactorError(stage="compile_pipeline", message="failed")))
+    result = graph.invoke({"source_script": SOURCE, "build_and_push": True, "upload_pipeline": True})
+    assert result["upload"] is None and result["compilation"].status == "failed"
 
 
 def test_requested_publication_skips_failed_refactoring_and_blocked_manifest(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -14,7 +14,7 @@ transform = transforms.Compose([
     transforms.ToTensor(),
     transforms.Normalize((0.1307,), (0.3081,))
 ])
-train_dataset = torchvision.datasets.MNIST(root='./data', train=True, transfor=transform, download=False)
+train_dataset = torchvision.datasets.MNIST(root='./data', train=True, transform=transform, download=False)
 test_dataset = torchvision.datasets.MNIST(root='./data', train=False, transform=transform, download=False)
 train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
 test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False)

@@ -9,6 +9,9 @@ wheels/
 # Virtual environments
 .venv
 
+# Downloaded sample datasets
+/sample/data/
+
 # LangGraph local development runtime state
 /.langgraph_api/
 
